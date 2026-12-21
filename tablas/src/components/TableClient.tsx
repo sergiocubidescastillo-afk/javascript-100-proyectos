@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { api } from "@/lib/client";
 import { toCsv } from "@/lib/csv";
+import { forgetTable, rememberTable } from "@/lib/recents";
 import {
   COLUMN_TYPES,
   TYPE_LABELS,
@@ -36,6 +37,7 @@ export function TableClient({ id }: { id: string }) {
   const router = useRouter();
   const [table, setTable] = useState<WorkTable | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
   const [sort, setSort] = useState<{ colId: string; dir: "asc" | "desc" } | null>(null);
@@ -51,6 +53,7 @@ export function TableClient({ id }: { id: string }) {
     try {
       const { table: next } = await api<{ table: WorkTable }>(`/api/tables/${id}`);
       setTable(next);
+      rememberTable(id);
     } catch (err) {
       setError(err instanceof Error ? err.message : "No se pudo abrir");
     }
@@ -196,12 +199,29 @@ export function TableClient({ id }: { id: string }) {
     );
   }
 
+  async function shareTable() {
+    const url = window.location.href;
+    const title = table?.name || "Tablas";
+    try {
+      if (navigator.share) {
+        await navigator.share({ title, text: "Tabla de trabajo", url });
+        return;
+      }
+      await navigator.clipboard.writeText(url);
+      setNotice("Enlace copiado. Quien lo tenga puede editar esta tabla.");
+    } catch (err) {
+      if (err instanceof Error && err.name === "AbortError") return;
+      setError("No se pudo compartir. Copia el enlace de la barra.");
+    }
+  }
+
   async function removeTable() {
     if (!table) return;
     if (!window.confirm(`¿Borrar “${table.name}”? Esta acción no se deshace.`)) return;
     setBusy(true);
     try {
       await api(`/api/tables/${id}`, { method: "DELETE" });
+      forgetTable(id);
       router.push("/");
     } catch (err) {
       setError(err instanceof Error ? err.message : "No se pudo borrar");
@@ -276,16 +296,16 @@ export function TableClient({ id }: { id: string }) {
               ))}
             </div>
           ) : null}
-          <button className="btn btn-primary" disabled={busy} onClick={() => void addRow()} type="button">
+          <button className="btn btn-primary max-sm:hidden" disabled={busy} onClick={() => void addRow()} type="button">
             Nueva fila
           </button>
           <button className="btn btn-ghost" disabled={busy} onClick={() => void addColumn()} type="button">
             Columna
           </button>
-          <button className="btn btn-ghost" onClick={exportCsv} type="button">
+          <button className="btn btn-ghost max-sm:hidden" onClick={exportCsv} type="button">
             Exportar CSV
           </button>
-          <button className="btn btn-ghost" onClick={() => importRef.current?.click()} type="button">
+          <button className="btn btn-ghost max-sm:hidden" onClick={() => importRef.current?.click()} type="button">
             Importar
           </button>
           <input
@@ -299,10 +319,18 @@ export function TableClient({ id }: { id: string }) {
             ref={importRef}
             type="file"
           />
+          <button className="btn btn-ghost max-sm:hidden" onClick={() => void shareTable()} type="button">
+            Compartir
+          </button>
           <button className="btn btn-ghost text-rose-800" disabled={busy} onClick={() => void removeTable()} type="button">
             Borrar
           </button>
         </div>
+        {notice ? (
+          <p className="mx-auto mt-2 max-w-[1400px] rounded-xl bg-[#d7efe6] px-3 py-2 text-sm text-[#145544]">
+            {notice}
+          </p>
+        ) : null}
       </header>
 
       {error ? (
@@ -409,9 +437,18 @@ export function TableClient({ id }: { id: string }) {
             </tbody>
           </table>
         </div>
-        <p className="mt-3 text-sm text-[var(--muted)]">
-          {visibleRows.length} de {table.rows.length} filas. Toca el número de fila para borrarla.
+        <p className="mt-3 pb-24 text-sm text-[var(--muted)] sm:pb-6">
+          {visibleRows.length} de {table.rows.length} filas. Toca el número de fila para
+          borrarla. Comparte el enlace para trabajar desde otro Android.
         </p>
+      </div>
+      <div className="fixed inset-x-0 bottom-0 z-10 flex gap-2 border-t border-[var(--line)] bg-[var(--paper)]/95 px-3 py-3 backdrop-blur sm:hidden" style={{ paddingBottom: "calc(12px + env(safe-area-inset-bottom))" }}>
+        <button className="btn btn-primary flex-1" disabled={busy} onClick={() => void addRow()} type="button">
+          Nueva fila
+        </button>
+        <button className="btn btn-ghost flex-1" onClick={() => void shareTable()} type="button">
+          Compartir
+        </button>
       </div>
     </main>
   );

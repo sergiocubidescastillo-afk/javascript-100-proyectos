@@ -4,14 +4,14 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { api, tiempoRelativo } from "@/lib/client";
+import { getRecents, rememberTable } from "@/lib/recents";
 import { TEMPLATES, type TemplateId } from "@/lib/templates";
 import type { TableSummary } from "@/lib/types";
 
-type Me = { name: string; email: string; simulated: boolean; kind: string };
+type InstallPrompt = { prompt: () => Promise<void> };
 
 export function HomeClient() {
   const router = useRouter();
-  const [me, setMe] = useState<Me | null>(null);
   const [tables, setTables] = useState<TableSummary[]>([]);
   const [query, setQuery] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -20,15 +20,19 @@ export function HomeClient() {
   const [open, setOpen] = useState(false);
   const [newName, setNewName] = useState("");
   const [template, setTemplate] = useState<TemplateId>("tareas");
+  const [install, setInstall] = useState<InstallPrompt | null>(null);
 
   const load = useCallback(async () => {
     setError(null);
     try {
-      const [meRes, tablesRes] = await Promise.all([
-        api<Me>("/api/me"),
-        api<{ tables: TableSummary[] }>("/api/tables"),
-      ]);
-      setMe(meRes);
+      const ids = getRecents();
+      if (ids.length === 0) {
+        setTables([]);
+        return;
+      }
+      const tablesRes = await api<{ tables: TableSummary[] }>(
+        `/api/tables?ids=${encodeURIComponent(ids.join(","))}`,
+      );
       setTables(tablesRes.tables);
     } catch (err) {
       setError(err instanceof Error ? err.message : "No se pudo cargar");
@@ -40,6 +44,15 @@ export function HomeClient() {
   useEffect(() => {
     void load();
   }, [load]);
+
+  useEffect(() => {
+    const onPrompt = (event: Event) => {
+      event.preventDefault();
+      setInstall(event as unknown as InstallPrompt);
+    };
+    window.addEventListener("beforeinstallprompt", onPrompt);
+    return () => window.removeEventListener("beforeinstallprompt", onPrompt);
+  }, []);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -58,6 +71,7 @@ export function HomeClient() {
         method: "POST",
         body: JSON.stringify({ template: id, name }),
       });
+      rememberTable(table.id);
       router.push(`/t/${table.id}`);
     } catch (err) {
       setError(err instanceof Error ? err.message : "No se pudo crear");
@@ -66,30 +80,39 @@ export function HomeClient() {
   }
 
   return (
-    <main className="mx-auto min-h-screen max-w-6xl px-4 py-6 sm:px-8 sm:py-10">
+    <main className="mx-auto min-h-screen max-w-6xl px-4 py-6 pb-24 sm:px-8 sm:py-10">
       <header className="mb-8 flex flex-wrap items-end justify-between gap-4">
         <div>
           <p className="text-sm font-semibold uppercase tracking-[0.18em] text-[var(--accent)]">
-            Trabajo
+            Pública · Android
           </p>
           <h1 className="font-display text-4xl leading-none sm:text-5xl">Tablas</h1>
           <p className="mt-2 max-w-xl text-[var(--muted)]">
-            {me
-              ? `Hola, ${me.name}. Tus listas, tareas e inventario en un solo lugar.`
-              : "Tus listas, tareas e inventario en un solo lugar."}
+            Trabaja desde el celular: crea una tabla, instálala en Android y comparte el
+            enlace. Quien tenga el link puede seguir editando.
           </p>
         </div>
-        <button className="btn btn-primary" onClick={() => setOpen(true)} type="button">
-          Nueva tabla
-        </button>
+        <div className="flex flex-wrap gap-2">
+          {install ? (
+            <button
+              className="btn btn-ghost"
+              onClick={() => void install.prompt()}
+              type="button"
+            >
+              Instalar app
+            </button>
+          ) : null}
+          <button className="btn btn-primary" onClick={() => setOpen(true)} type="button">
+            Nueva tabla
+          </button>
+        </div>
       </header>
 
-      {me?.simulated ? (
-        <p className="mb-5 rounded-xl border border-[var(--line)] bg-[#fff6ea] px-4 py-3 text-sm text-[var(--muted)]">
-          Vista previa local con un visitante de ejemplo. En la app publicada, cada
-          persona ve solo sus tablas.
-        </p>
-      ) : null}
+      <p className="mb-5 rounded-xl border border-[var(--line)] bg-[#fff6ea] px-4 py-3 text-sm text-[var(--muted)]">
+        En Android, abre Chrome → menú ⋮ → <strong>Instalar app</strong> o{" "}
+        <strong>Añadir a pantalla de inicio</strong>. Tus tablas de este teléfono se
+        listan abajo; el enlace sirve para trabajar desde cualquier lado.
+      </p>
 
       {error ? (
         <p className="mb-5 rounded-xl border border-rose-300 bg-rose-50 px-4 py-3 text-sm text-rose-800">
@@ -140,7 +163,9 @@ export function HomeClient() {
       )}
 
       {!loading && filtered.length === 0 ? (
-        <p className="mt-8 text-center text-[var(--muted)]">No hay tablas con ese nombre.</p>
+        <p className="mt-8 text-center text-[var(--muted)]">
+          Aún no hay tablas en este teléfono. Crea una con una plantilla.
+        </p>
       ) : null}
 
       <section className="mt-12">
@@ -172,10 +197,7 @@ export function HomeClient() {
           className="fixed inset-0 z-20 flex items-end justify-center bg-black/30 p-4 sm:items-center"
           onClick={() => setOpen(false)}
         >
-          <div
-            className="card w-full max-w-lg p-5"
-            onClick={(e) => e.stopPropagation()}
-          >
+          <div className="card w-full max-w-lg p-5" onClick={(e) => e.stopPropagation()}>
             <h2 className="font-display text-2xl">Nueva tabla</h2>
             <label className="mt-4 block text-sm font-semibold">Nombre</label>
             <input

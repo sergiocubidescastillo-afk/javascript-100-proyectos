@@ -1,6 +1,6 @@
 # Tablas
 
-App de tablas de trabajo: tareas, contactos, inventario y proyectos. Cada persona ve solo las suyas.
+App pública de tablas de trabajo, pensada para Android. Se puede instalar desde Chrome (Añadir a pantalla de inicio) y compartir cada tabla con un enlace.
 
 ```bash
 cd tablas

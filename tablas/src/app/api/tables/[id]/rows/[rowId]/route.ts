@@ -1,4 +1,5 @@
-import { errorJson, json, ownerKey, requireViewer } from "@/lib/auth";
+import { errorJson, json } from "@/lib/auth";
+import { isTableId } from "@/lib/ids";
 import { deleteRow, httpError, updateRow } from "@/lib/store";
 import type { CellValue } from "@/lib/types";
 
@@ -8,9 +9,8 @@ export const runtime = "nodejs";
 type Ctx = { params: Promise<{ id: string; rowId: string }> };
 
 export async function PATCH(request: Request, ctx: Ctx) {
-  const viewer = await requireViewer(request);
-  if (viewer instanceof Response) return viewer;
   const { id, rowId } = await ctx.params;
+  if (!isTableId(id) || !isTableId(rowId)) return errorJson("No encontrada", 404);
   let body: { cells?: Record<string, CellValue> } = {};
   try {
     body = (await request.json()) as typeof body;
@@ -21,7 +21,7 @@ export async function PATCH(request: Request, ctx: Ctx) {
     return errorJson("Faltan celdas", 400);
   }
   try {
-    const table = await updateRow(ownerKey(viewer), id, rowId, body.cells);
+    const table = await updateRow(id, rowId, body.cells);
     if (!table) return errorJson("No encontrada", 404);
     return json({ table });
   } catch (error) {
@@ -30,11 +30,10 @@ export async function PATCH(request: Request, ctx: Ctx) {
   }
 }
 
-export async function DELETE(request: Request, ctx: Ctx) {
-  const viewer = await requireViewer(request);
-  if (viewer instanceof Response) return viewer;
+export async function DELETE(_request: Request, ctx: Ctx) {
   const { id, rowId } = await ctx.params;
-  const table = await deleteRow(ownerKey(viewer), id, rowId);
+  if (!isTableId(id) || !isTableId(rowId)) return errorJson("No encontrada", 404);
+  const table = await deleteRow(id, rowId);
   if (!table) return errorJson("No encontrada", 404);
   return json({ table });
 }

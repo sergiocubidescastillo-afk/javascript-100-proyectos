@@ -56,6 +56,7 @@ export type TableSummary = {
 
 export const LIMITS = {
   tables: 40,
+  totalTables: 4000,
   columns: 30,
   rows: 1500,
   cellChars: 4000,

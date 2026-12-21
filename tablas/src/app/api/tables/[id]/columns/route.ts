@@ -1,4 +1,5 @@
-import { errorJson, json, ownerKey, requireViewer } from "@/lib/auth";
+import { errorJson, json } from "@/lib/auth";
+import { isTableId } from "@/lib/ids";
 import { addColumn, httpError } from "@/lib/store";
 import type { SelectOption } from "@/lib/types";
 
@@ -8,9 +9,8 @@ export const runtime = "nodejs";
 type Ctx = { params: Promise<{ id: string }> };
 
 export async function POST(request: Request, ctx: Ctx) {
-  const viewer = await requireViewer(request);
-  if (viewer instanceof Response) return viewer;
   const { id } = await ctx.params;
+  if (!isTableId(id)) return errorJson("Tabla no encontrada", 404);
   let body: { name?: string; type?: string; options?: SelectOption[] } = {};
   try {
     body = (await request.json()) as typeof body;
@@ -18,7 +18,7 @@ export async function POST(request: Request, ctx: Ctx) {
     body = {};
   }
   try {
-    const table = await addColumn(ownerKey(viewer), id, body);
+    const table = await addColumn(id, body);
     if (!table) return errorJson("Tabla no encontrada", 404);
     return json({ table }, 201);
   } catch (error) {

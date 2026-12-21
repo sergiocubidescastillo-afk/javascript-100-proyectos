@@ -1,15 +1,16 @@
-import { errorJson, json, ownerKey, requireViewer } from "@/lib/auth";
-import { createFromTemplate, httpError, listTables } from "@/lib/store";
+import { errorJson, json } from "@/lib/auth";
+import { parseIds } from "@/lib/ids";
+import { createFromTemplate, httpError, listTablesByIds } from "@/lib/store";
 import type { TemplateId } from "@/lib/templates";
+import { LIMITS } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 
 export async function GET(request: Request) {
-  const viewer = await requireViewer(request);
-  if (viewer instanceof Response) return viewer;
+  const ids = parseIds(new URL(request.url).searchParams.get("ids"), LIMITS.tables);
   try {
-    return json({ tables: await listTables(ownerKey(viewer)) });
+    return json({ tables: await listTablesByIds(ids) });
   } catch (error) {
     const { message, status } = httpError(error);
     return errorJson(message, status);
@@ -17,8 +18,6 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
-  const viewer = await requireViewer(request);
-  if (viewer instanceof Response) return viewer;
   let body: { template?: string; name?: string } = {};
   try {
     body = (await request.json()) as { template?: string; name?: string };
@@ -26,11 +25,7 @@ export async function POST(request: Request) {
     body = {};
   }
   try {
-    const table = await createFromTemplate(
-      ownerKey(viewer),
-      (body.template || "blank") as TemplateId,
-      body.name,
-    );
+    const table = await createFromTemplate((body.template || "blank") as TemplateId, body.name);
     return json({ table }, 201);
   } catch (error) {
     const { message, status } = httpError(error);

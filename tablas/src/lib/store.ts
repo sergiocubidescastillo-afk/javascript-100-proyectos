@@ -89,58 +89,49 @@ async function touch(tableId: string): Promise<void> {
   await sql("update work_tables set updated_at = now() where id = $1", [tableId]);
 }
 
-async function ownedTable(owner: string, id: string): Promise<TableRow | null> {
-  const rows = await sql<TableRow>(
-    "select * from work_tables where id = $1 and owner_sub = $2",
-    [id, owner],
-  );
+async function findTable(id: string): Promise<TableRow | null> {
+  const rows = await sql<TableRow>("select * from work_tables where id = $1", [id]);
   return rows[0] ?? null;
 }
 
-export async function listTables(owner: string): Promise<TableSummary[]> {
-  const tables = await sql<TableRow>(
-    "select * from work_tables where owner_sub = $1 order by updated_at desc",
-    [owner],
+async function summaryOf(table: TableRow): Promise<TableSummary> {
+  const [{ n: rowCount }] = await sql<{ n: number | string }>(
+    "select count(*)::int as n from work_rows where table_id = $1",
+    [table.id],
   );
-  if (tables.length === 0) {
-    const seeded = await createFromTemplate(owner, "tareas", "Tareas de la semana");
-    return [
-      {
-        id: seeded.id,
-        name: seeded.name,
-        emoji: seeded.emoji,
-        description: seeded.description,
-        rowCount: seeded.rows.length,
-        columnCount: seeded.columns.length,
-        updatedAt: seeded.updatedAt,
-      },
-    ];
-  }
+  const [{ n: columnCount }] = await sql<{ n: number | string }>(
+    "select count(*)::int as n from work_columns where table_id = $1",
+    [table.id],
+  );
+  return {
+    id: table.id,
+    name: table.name,
+    emoji: table.emoji,
+    description: table.description,
+    rowCount: Number(rowCount),
+    columnCount: Number(columnCount),
+    updatedAt: iso(table.updated_at),
+  };
+}
+
+export async function listTablesByIds(ids: string[]): Promise<TableSummary[]> {
+  if (ids.length === 0) return [];
+  const placeholders = ids.map((_, i) => `$${i + 1}`).join(",");
+  const tables = await sql<TableRow>(
+    `select * from work_tables where id in (${placeholders})`,
+    ids,
+  );
+  const byId = new Map(tables.map((table) => [table.id, table]));
   const summaries: TableSummary[] = [];
-  for (const table of tables) {
-    const [{ n: rowCount }] = await sql<{ n: number | string }>(
-      "select count(*)::int as n from work_rows where table_id = $1",
-      [table.id],
-    );
-    const [{ n: columnCount }] = await sql<{ n: number | string }>(
-      "select count(*)::int as n from work_columns where table_id = $1",
-      [table.id],
-    );
-    summaries.push({
-      id: table.id,
-      name: table.name,
-      emoji: table.emoji,
-      description: table.description,
-      rowCount: Number(rowCount),
-      columnCount: Number(columnCount),
-      updatedAt: iso(table.updated_at),
-    });
+  for (const id of ids) {
+    const table = byId.get(id);
+    if (table) summaries.push(await summaryOf(table));
   }
   return summaries;
 }
 
-export async function getTable(owner: string, id: string): Promise<WorkTable | null> {
-  const table = await ownedTable(owner, id);
+export async function getTable(id: string): Promise<WorkTable | null> {
+  const table = await findTable(id);
   if (!table) return null;
   const columns = (
     await sql<ColumnRow>(
@@ -167,15 +158,13 @@ export async function getTable(owner: string, id: string): Promise<WorkTable | n
 }
 
 export async function createFromTemplate(
-  owner: string,
   templateId: TemplateId | string,
   name?: string,
 ): Promise<WorkTable> {
   const [{ n }] = await sql<{ n: number | string }>(
-    "select count(*)::int as n from work_tables where owner_sub = $1",
-    [owner],
+    "select count(*)::int as n from work_tables",
   );
-  if (Number(n) >= LIMITS.tables) {
+  if (Number(n) >= LIMITS.totalTables) {
     throw Object.assign(new Error("Límite de tablas alcanzado"), { status: 400 });
   }
   const template: Template = getTemplate(templateId) ?? getTemplate("blank")!;
@@ -183,7 +172,7 @@ export async function createFromTemplate(
   const tableName = clipName(name || template.name);
   await sql(
     "insert into work_tables (id, owner_sub, name, emoji, description) values ($1, $2, $3, $4, $5)",
-    [id, owner, tableName, template.emoji, template.description],
+    [id, "public", tableName, template.emoji, template.description],
   );
   const columns: WorkColumn[] = [];
   for (const [index, col] of template.columns.entries()) {
@@ -196,31 +185,27 @@ export async function createFromTemplate(
     columns.push({ id: colId, name: col.name, type: col.type, options, position: index });
   }
   const nameToId = Object.fromEntries(columns.map((c) => [c.name, c.id]));
-  const rows: WorkRow[] = [];
   for (const [index, sample] of template.sampleRows.entries()) {
     const cells: Record<string, CellValue> = {};
     for (const [key, value] of Object.entries(sample)) {
       const colId = nameToId[key];
       if (colId) cells[colId] = clipCell(value);
     }
-    const rowId = crypto.randomUUID();
     await sql(
       "insert into work_rows (id, table_id, position, cells) values ($1, $2, $3, $4::jsonb)",
-      [rowId, id, index, JSON.stringify(cells)],
+      [crypto.randomUUID(), id, index, JSON.stringify(cells)],
     );
-    rows.push({ id: rowId, position: index, cells });
   }
-  const created = await getTable(owner, id);
+  const created = await getTable(id);
   if (!created) throw new Error("No se pudo crear la tabla");
   return created;
 }
 
 export async function updateTable(
-  owner: string,
   id: string,
   patch: { name?: string; emoji?: string; description?: string },
 ): Promise<WorkTable | null> {
-  const table = await ownedTable(owner, id);
+  const table = await findTable(id);
   if (!table) return null;
   const name = patch.name != null ? clipName(patch.name) : table.name;
   const emoji =
@@ -233,23 +218,21 @@ export async function updateTable(
     "update work_tables set name = $1, emoji = $2, description = $3, updated_at = now() where id = $4",
     [name, emoji, description, id],
   );
-  return getTable(owner, id);
+  return getTable(id);
 }
 
-export async function deleteTable(owner: string, id: string): Promise<boolean> {
-  const table = await ownedTable(owner, id);
+export async function deleteTable(id: string): Promise<boolean> {
+  const table = await findTable(id);
   if (!table) return false;
   await sql("delete from work_tables where id = $1", [id]);
   return true;
 }
 
 export async function addColumn(
-  owner: string,
   tableId: string,
   input: { name?: string; type?: string; options?: SelectOption[] },
 ): Promise<WorkTable | null> {
-  const table = await ownedTable(owner, tableId);
-  if (!table) return null;
+  if (!(await findTable(tableId))) return null;
   const [{ n }] = await sql<{ n: number | string }>(
     "select count(*)::int as n from work_columns where table_id = $1",
     [tableId],
@@ -279,7 +262,6 @@ export async function addColumn(
     "select max(position) as max from work_columns where table_id = $1",
     [tableId],
   );
-  const position = Number(max ?? -1) + 1;
   await sql(
     "insert into work_columns (id, table_id, name, type, options, position) values ($1, $2, $3, $4, $5::jsonb, $6)",
     [
@@ -288,21 +270,19 @@ export async function addColumn(
       clipName(input.name || "Columna"),
       type,
       JSON.stringify(options),
-      position,
+      Number(max ?? -1) + 1,
     ],
   );
   await touch(tableId);
-  return getTable(owner, tableId);
+  return getTable(tableId);
 }
 
 export async function updateColumn(
-  owner: string,
   tableId: string,
   columnId: string,
   patch: { name?: string; type?: string; options?: SelectOption[] },
 ): Promise<WorkTable | null> {
-  const table = await ownedTable(owner, tableId);
-  if (!table) return null;
+  if (!(await findTable(tableId))) return null;
   const columns = await sql<ColumnRow>(
     "select * from work_columns where id = $1 and table_id = $2",
     [columnId, tableId],
@@ -320,16 +300,11 @@ export async function updateColumn(
     [name, type, JSON.stringify(options), columnId],
   );
   await touch(tableId);
-  return getTable(owner, tableId);
+  return getTable(tableId);
 }
 
-export async function deleteColumn(
-  owner: string,
-  tableId: string,
-  columnId: string,
-): Promise<WorkTable | null> {
-  const table = await ownedTable(owner, tableId);
-  if (!table) return null;
+export async function deleteColumn(tableId: string, columnId: string): Promise<WorkTable | null> {
+  if (!(await findTable(tableId))) return null;
   const [{ n }] = await sql<{ n: number | string }>(
     "select count(*)::int as n from work_columns where table_id = $1",
     [tableId],
@@ -339,16 +314,14 @@ export async function deleteColumn(
   }
   await sql("delete from work_columns where id = $1 and table_id = $2", [columnId, tableId]);
   await touch(tableId);
-  return getTable(owner, tableId);
+  return getTable(tableId);
 }
 
 export async function addRow(
-  owner: string,
   tableId: string,
   cells: Record<string, CellValue> = {},
 ): Promise<WorkTable | null> {
-  const table = await ownedTable(owner, tableId);
-  if (!table) return null;
+  if (!(await findTable(tableId))) return null;
   const [{ n }] = await sql<{ n: number | string }>(
     "select count(*)::int as n from work_rows where table_id = $1",
     [tableId],
@@ -367,17 +340,15 @@ export async function addRow(
     [crypto.randomUUID(), tableId, Number(max ?? -1) + 1, JSON.stringify(clipped)],
   );
   await touch(tableId);
-  return getTable(owner, tableId);
+  return getTable(tableId);
 }
 
 export async function updateRow(
-  owner: string,
   tableId: string,
   rowId: string,
   cells: Record<string, CellValue>,
 ): Promise<WorkTable | null> {
-  const table = await ownedTable(owner, tableId);
-  if (!table) return null;
+  if (!(await findTable(tableId))) return null;
   const rows = await sql<DataRow>(
     "select * from work_rows where id = $1 and table_id = $2",
     [rowId, tableId],
@@ -391,27 +362,18 @@ export async function updateRow(
     rowId,
   ]);
   await touch(tableId);
-  return getTable(owner, tableId);
+  return getTable(tableId);
 }
 
-export async function deleteRow(
-  owner: string,
-  tableId: string,
-  rowId: string,
-): Promise<WorkTable | null> {
-  const table = await ownedTable(owner, tableId);
-  if (!table) return null;
+export async function deleteRow(tableId: string, rowId: string): Promise<WorkTable | null> {
+  if (!(await findTable(tableId))) return null;
   await sql("delete from work_rows where id = $1 and table_id = $2", [rowId, tableId]);
   await touch(tableId);
-  return getTable(owner, tableId);
+  return getTable(tableId);
 }
 
-export async function importRows(
-  owner: string,
-  tableId: string,
-  grid: string[][],
-): Promise<WorkTable | null> {
-  const table = await getTable(owner, tableId);
+export async function importRows(tableId: string, grid: string[][]): Promise<WorkTable | null> {
+  const table = await getTable(tableId);
   if (!table) return null;
   if (grid.length < 2) {
     throw Object.assign(new Error("El CSV no tiene filas de datos"), { status: 400 });
@@ -429,9 +391,7 @@ export async function importRows(
       headerToId.push(null);
       continue;
     }
-    const existing = columns.find(
-      (c) => c.name.toLowerCase() === header.toLowerCase(),
-    );
+    const existing = columns.find((c) => c.name.toLowerCase() === header.toLowerCase());
     if (existing) {
       headerToId.push(existing.id);
       continue;
@@ -440,10 +400,8 @@ export async function importRows(
       headerToId.push(null);
       continue;
     }
-    const created = await addColumn(owner, tableId, { name: header, type: "text" });
-    const col = created?.columns.find(
-      (c) => c.name.toLowerCase() === header.toLowerCase(),
-    );
+    const created = await addColumn(tableId, { name: header, type: "text" });
+    const col = created?.columns.find((c) => c.name.toLowerCase() === header.toLowerCase());
     if (col) {
       columns.push(col);
       headerToId.push(col.id);
@@ -469,7 +427,7 @@ export async function importRows(
     );
   }
   await touch(tableId);
-  return getTable(owner, tableId);
+  return getTable(tableId);
 }
 
 export function httpError(error: unknown): { message: string; status: number } {
