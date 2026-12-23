@@ -1,0 +1,502 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>Top — tres de hoy</title>
+  <meta name="description" content="Elige tres cosas. Hazlas. Nada más." />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2310100e'/%3E%3Ctext x='16' y='23' text-anchor='middle' font-size='18' fill='%23e0b15a' font-family='Georgia'%3ET%3C/text%3E%3C/svg%3E" />
+  <style>
+    :root {
+      --bg: #10100e;
+      --paper: #191815;
+      --line: #2c2a24;
+      --ink: #f3efe6;
+      --mute: #9a9486;
+      --gold: #e0b15a;
+      --gold-dim: #8a6a2e;
+      --done: #7dba7a;
+      --danger: #c45c4a;
+      --radius: 18px;
+      --font: "Iowan Old Style", "Palatino Linotype", Palatino, "Times New Roman", serif;
+      --sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+    }
+
+    * { box-sizing: border-box; }
+    html, body { margin: 0; min-height: 100%; background: var(--bg); color: var(--ink); }
+    body {
+      font-family: var(--sans);
+      min-height: 100dvh;
+      padding: 28px 18px 120px;
+    }
+
+    .wrap {
+      max-width: 560px;
+      margin: 0 auto;
+    }
+
+    header {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 28px;
+    }
+
+    .brand {
+      font-family: var(--font);
+      font-size: 42px;
+      letter-spacing: 0.04em;
+      margin: 0;
+      font-weight: 700;
+    }
+    .brand span { color: var(--gold); }
+
+    .meta {
+      text-align: right;
+      color: var(--mute);
+      font-size: 13px;
+      line-height: 1.4;
+    }
+    .meta b { color: var(--ink); font-weight: 600; }
+
+    .lead {
+      font-family: var(--font);
+      font-size: 22px;
+      line-height: 1.35;
+      margin: 0 0 22px;
+      color: #ddd6c6;
+    }
+
+    .top-list { display: grid; gap: 10px; }
+
+    .slot {
+      display: grid;
+      grid-template-columns: 52px 1fr auto;
+      align-items: center;
+      gap: 10px;
+      background: var(--paper);
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+      padding: 12px 12px 12px 8px;
+      min-height: 76px;
+    }
+    .slot.done .task { text-decoration: line-through; color: var(--mute); }
+    .slot.active { border-color: var(--gold-dim); }
+
+    .num {
+      font-family: var(--font);
+      font-size: 32px;
+      color: var(--gold);
+      text-align: center;
+      user-select: none;
+    }
+
+    .task {
+      width: 100%;
+      background: transparent;
+      border: 0;
+      color: var(--ink);
+      font-size: 17px;
+      line-height: 1.35;
+      outline: none;
+      font-family: inherit;
+      resize: none;
+      min-height: 44px;
+    }
+    .task::placeholder { color: #5e5a50; }
+
+    .check {
+      width: 28px;
+      height: 28px;
+      border-radius: 999px;
+      border: 1.5px solid var(--gold-dim);
+      background: transparent;
+      color: var(--bg);
+      cursor: pointer;
+      display: grid;
+      place-items: center;
+      padding: 0;
+    }
+    .slot.done .check {
+      background: var(--gold);
+      border-color: var(--gold);
+    }
+
+    .inbox {
+      margin-top: 34px;
+    }
+    .inbox h2 {
+      margin: 0 0 10px;
+      font-size: 12px;
+      letter-spacing: 0.16em;
+      text-transform: uppercase;
+      color: var(--mute);
+      font-weight: 600;
+    }
+
+    .row {
+      display: flex;
+      gap: 8px;
+      margin-bottom: 10px;
+    }
+    .row input {
+      flex: 1;
+      background: var(--paper);
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      color: var(--ink);
+      padding: 12px 14px;
+      font: inherit;
+      outline: none;
+    }
+    .row button, .ghost {
+      background: var(--gold);
+      color: #1a1408;
+      border: 0;
+      border-radius: 12px;
+      font-weight: 700;
+      padding: 0 14px;
+      cursor: pointer;
+      font-family: inherit;
+    }
+    .ghost {
+      background: transparent;
+      color: var(--mute);
+      border: 1px solid var(--line);
+      padding: 8px 12px;
+      font-weight: 600;
+      font-size: 13px;
+    }
+
+    .later {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+      display: grid;
+      gap: 6px;
+    }
+    .later li {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 10px 10px;
+      border-radius: 12px;
+      border: 1px solid var(--line);
+      background: #141310;
+    }
+    .later li span { flex: 1; }
+    .later li button {
+      background: none;
+      border: 0;
+      color: var(--mute);
+      cursor: pointer;
+      font: inherit;
+      font-size: 12px;
+    }
+
+    .dock {
+      position: fixed;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      padding: 14px 18px calc(14px + env(safe-area-inset-bottom));
+      background: linear-gradient(180deg, transparent, var(--bg) 28%);
+    }
+    .dock-inner {
+      max-width: 560px;
+      margin: 0 auto;
+      background: #221f1a;
+      border: 1px solid var(--line);
+      border-radius: 20px;
+      padding: 12px 14px;
+      display: grid;
+      grid-template-columns: 1fr auto auto;
+      gap: 10px;
+      align-items: center;
+    }
+    .timer {
+      font-family: var(--font);
+      font-size: 28px;
+      letter-spacing: 0.04em;
+    }
+    .timer small {
+      display: block;
+      font-family: var(--sans);
+      font-size: 11px;
+      color: var(--mute);
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+    }
+    .dock-inner button {
+      height: 40px;
+      border-radius: 12px;
+      border: 0;
+      cursor: pointer;
+      font-weight: 700;
+      font-family: inherit;
+    }
+    .go { background: var(--gold); color: #1a1408; padding: 0 16px; }
+    .reset { background: transparent; color: var(--mute); border: 1px solid var(--line) !important; padding: 0 12px; }
+
+    .bar {
+      height: 4px;
+      background: #2a271f;
+      border-radius: 99px;
+      margin: 16px 0 0;
+      overflow: hidden;
+    }
+    .bar > i {
+      display: block;
+      height: 100%;
+      width: 0;
+      background: var(--gold);
+    }
+
+    .tools {
+      display: flex;
+      gap: 8px;
+      margin-top: 18px;
+      flex-wrap: wrap;
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <h1 class="brand">T<span>O</span>P</h1>
+      <div class="meta">
+        <b id="dateLabel"></b><br />
+        racha <span id="streak">0</span> días
+      </div>
+    </header>
+
+    <p class="lead">Tres cosas. Hoy. Lo demás espera.</p>
+
+    <div class="top-list" id="topList"></div>
+    <div class="bar"><i id="progress"></i></div>
+
+    <section class="inbox">
+      <h2>Después</h2>
+      <form class="row" id="inboxForm">
+        <input id="inboxInput" maxlength="140" placeholder="Capturar sin pensar…" autocomplete="off" />
+        <button type="submit">Guardar</button>
+      </form>
+      <ul class="later" id="later"></ul>
+    </section>
+
+    <div class="tools">
+      <button class="ghost" id="exportBtn" type="button">Descargar el día</button>
+      <button class="ghost" id="clearBtn" type="button">Vaciar después</button>
+    </div>
+  </div>
+
+  <div class="dock">
+    <div class="dock-inner">
+      <div class="timer">
+        <small id="focusLabel">Enfoque 25 min</small>
+        <span id="clock">25:00</span>
+      </div>
+      <button class="go" id="toggle" type="button">Empezar</button>
+      <button class="reset" id="reset" type="button">Reiniciar</button>
+    </div>
+  </div>
+
+  <script>
+    const FOCUS = 25 * 60;
+    const KEY = "top-hoy-v1";
+    const today = () => new Date().toISOString().slice(0, 10);
+
+    const state = load();
+    let remaining = FOCUS;
+    let ticking = null;
+    let focusIndex = 0;
+
+    function emptyDay() {
+      return { date: today(), top: ["", "", ""], done: [false, false, false], later: [], streak: 0, lastWin: "" };
+    }
+
+    function load() {
+      try {
+        const raw = JSON.parse(localStorage.getItem(KEY) || "null");
+        if (!raw) return emptyDay();
+        if (raw.date !== today()) {
+          const won = raw.done?.every(Boolean) && raw.top?.some(Boolean);
+          return {
+            ...emptyDay(),
+            later: raw.later || [],
+            streak: won ? (raw.streak || 0) + 1 : 0,
+            lastWin: won ? raw.date : raw.lastWin || "",
+          };
+        }
+        return { ...emptyDay(), ...raw };
+      } catch {
+        return emptyDay();
+      }
+    }
+
+    function save() {
+      localStorage.setItem(KEY, JSON.stringify(state));
+    }
+
+    function dateLabel() {
+      return new Date().toLocaleDateString("es-CO", {
+        weekday: "long",
+        day: "numeric",
+        month: "long",
+      });
+    }
+
+    function render() {
+      document.getElementById("dateLabel").textContent = dateLabel();
+      document.getElementById("streak").textContent = String(state.streak || 0);
+      const list = document.getElementById("topList");
+      list.innerHTML = "";
+      state.top.forEach((text, i) => {
+        const slot = document.createElement("div");
+        slot.className = "slot" + (state.done[i] ? " done" : "") + (focusIndex === i ? " active" : "");
+        slot.innerHTML = `
+          <div class="num">${i + 1}</div>
+          <textarea class="task" rows="2" maxlength="140" placeholder="Qué mueve el día…"></textarea>
+          <button class="check" type="button" aria-label="Completar"></button>
+        `;
+        const ta = slot.querySelector(".task");
+        ta.value = text;
+        ta.addEventListener("input", () => {
+          state.top[i] = ta.value;
+          save();
+        });
+        ta.addEventListener("focus", () => {
+          focusIndex = i;
+          renderClockLabel();
+          [...list.children].forEach((el, j) => el.classList.toggle("active", j === i));
+        });
+        slot.querySelector(".check").addEventListener("click", () => {
+          if (!state.top[i].trim()) return;
+          state.done[i] = !state.done[i];
+          if (state.done.every(Boolean) && state.top.some((t) => t.trim())) {
+            state.streak = (state.streak || 0) + (state.lastWin === today() ? 0 : 1);
+            state.lastWin = today();
+          }
+          save();
+          render();
+        });
+        list.appendChild(slot);
+      });
+
+      const doneCount = state.done.filter((d, i) => d && state.top[i].trim()).length;
+      const filled = Math.max(state.top.filter((t) => t.trim()).length, 1);
+      document.getElementById("progress").style.width = `${(doneCount / 3) * 100}%`;
+
+      const later = document.getElementById("later");
+      later.innerHTML = "";
+      state.later.forEach((item, i) => {
+        const li = document.createElement("li");
+        const span = document.createElement("span");
+        span.textContent = item;
+        const up = document.createElement("button");
+        up.type = "button";
+        up.textContent = "Al top";
+        up.addEventListener("click", () => promote(i));
+        const del = document.createElement("button");
+        del.type = "button";
+        del.textContent = "Quitar";
+        del.addEventListener("click", () => {
+          state.later.splice(i, 1);
+          save();
+          render();
+        });
+        li.append(span, up, del);
+        later.appendChild(li);
+      });
+      renderClockLabel();
+    }
+
+    function promote(i) {
+      const empty = state.top.findIndex((t) => !t.trim());
+      if (empty === -1) return;
+      state.top[empty] = state.later[i];
+      state.later.splice(i, 1);
+      save();
+      render();
+    }
+
+    function renderClockLabel() {
+      const t = state.top[focusIndex]?.trim();
+      document.getElementById("focusLabel").textContent = t ? t.slice(0, 42) : "Enfoque 25 min";
+    }
+
+    function fmt(sec) {
+      const m = String(Math.floor(sec / 60)).padStart(2, "0");
+      const s = String(sec % 60).padStart(2, "0");
+      return `${m}:${s}`;
+    }
+
+    function tick() {
+      remaining -= 1;
+      document.getElementById("clock").textContent = fmt(remaining);
+      if (remaining <= 0) {
+        stopTimer();
+        remaining = FOCUS;
+        document.getElementById("clock").textContent = fmt(remaining);
+        document.getElementById("toggle").textContent = "Empezar";
+        try { new Audio("data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAESsAACJWAAACABAAZGF0YQAAAAA=").play(); } catch {}
+        if (Notification.permission === "granted") new Notification("Top", { body: "Bloque de 25 minutos listo." });
+      }
+    }
+
+    function stopTimer() {
+      clearInterval(ticking);
+      ticking = null;
+    }
+
+    document.getElementById("toggle").addEventListener("click", () => {
+      if (ticking) {
+        stopTimer();
+        document.getElementById("toggle").textContent = "Seguir";
+        return;
+      }
+      if (Notification.permission === "default") Notification.requestPermission();
+      ticking = setInterval(tick, 1000);
+      document.getElementById("toggle").textContent = "Pausa";
+    });
+
+    document.getElementById("reset").addEventListener("click", () => {
+      stopTimer();
+      remaining = FOCUS;
+      document.getElementById("clock").textContent = fmt(remaining);
+      document.getElementById("toggle").textContent = "Empezar";
+    });
+
+    document.getElementById("inboxForm").addEventListener("submit", (e) => {
+      e.preventDefault();
+      const input = document.getElementById("inboxInput");
+      const v = input.value.trim();
+      if (!v) return;
+      const empty = state.top.findIndex((t) => !t.trim());
+      if (empty !== -1) state.top[empty] = v;
+      else state.later.unshift(v);
+      input.value = "";
+      save();
+      render();
+    });
+
+    document.getElementById("clearBtn").addEventListener("click", () => {
+      state.later = [];
+      save();
+      render();
+    });
+
+    document.getElementById("exportBtn").addEventListener("click", () => {
+      const blob = new Blob([JSON.stringify(state, null, 2)], { type: "application/json" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = `top-${state.date}.json`;
+      a.click();
+      URL.revokeObjectURL(a.href);
+    });
+
+    render();
+  </script>
+</body>
+</html>
